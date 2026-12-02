@@ -1,4 +1,4 @@
-name: Build OEM Web Upgrade (SR-S25G2206F-N-V1.2)
+name: Build OEM Web Upgrade (HASIVO_S1100WP_8GT_1SX_SE)
 
 on:
   workflow_dispatch:
@@ -21,32 +21,6 @@ jobs:
         with:
           submodules: recursive
 
-      - name: Inspect repo targets & resolve MACHINE/PCB name
-        id: resolve
-        run: |
-          echo "=== machine/machines.json ==="
-          cat machine/machines.json 2>/dev/null || true
-          echo ""
-          echo "=== machine/pcb files ==="
-          ls -1 machine/pcb/ 2>/dev/null || true
-          echo ""
-          echo "=== doc/devices/SR-S25G2206F-N-V1.2.md ==="
-          cat doc/devices/SR-S25G2206F-N-V1.2.md 2>/dev/null || true
-          INPUT_VAL="${{ inputs.machine }}"
-          if [ -n "$INPUT_VAL" ]; then
-            TARGET_VAL="$INPUT_VAL"
-          else
-            FOUND_NAME=""
-            if [ -f machine/machines.json ]; then
-              FOUND_NAME=$(grep -oE '"[^"]*25G2206F[^"]*"' machine/machines.json | tr -d '"' | head -n1 || true)
-            fi
-            if [ -z "$FOUND_NAME" ] && [ -f doc/devices/SR-S25G2206F-N-V1.2.md ]; then
-              FOUND_NAME=$(grep -oE '(MACHINE|PCB)=[A-Za-z0-9_.-]+' doc/devices/SR-S25G2206F-N-V1.2.md | head -n1 | cut -d= -f2 || true)
-            fi
-            TARGET_VAL="${FOUND_NAME:-SR-S25G2206F-N-V1.2}"
-          fi
-          echo "Resolved target: ${TARGET_VAL}"
-          echo "target=${TARGET_VAL}" >> "$GITHUB_OUTPUT"
       - name: Build Docker build environment
         run: |
           docker build -t rtlfirmware-builder .
@@ -83,7 +57,7 @@ jobs:
       - name: Upload OEM web upgrade artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: SR-S25G2206F-N-V1.2-oem-web-upgrade
+          name: HASIVO_S1100WP_8GT_1SX_SE-oem-web-upgrade
           path: |
             installer/output/*.bin
             output/*.bin
