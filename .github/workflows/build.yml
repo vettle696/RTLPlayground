@@ -48,7 +48,7 @@ jobs:
       - name: Build Firmware (HASIVO_S1100WP_8GT_1SX_SE)
         run: |
           # 1. 编译基础固件
-          make CI=1 MACHINE="KEEPLINK_KP_9000_6XHML_X2_V1_1"
+          make PCB=PCB_K0402W_V2_0
           # 2. 编译原厂 OEM Web 固件升级包
           make -C installer
 
