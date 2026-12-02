@@ -1,95 +1,90 @@
-name: Build and Release Firmware
+name: Build OEM Web Upgrade (SR-S25G2206F-N-V1.2)
 
 on:
-  push:
-    branches: ['**']
-    tags: ['v*']
   workflow_dispatch:
     inputs:
-      create_release:
-        description: '是否直接发布为 GitHub Release'
+      machine:
+        description: "Target MACHINE or PCB name (leave blank to auto-detect from repo)"
         required: false
-        type: boolean
-        default: true
-      release_tag:
-        description: 'Release 版本号（如 v0.1.0-argon）'
-        required: false
-        type: string
-        default: 'v0.1.0-argon'
-
-permissions:
-  contents: write
+        default: ""
+  push:
+    branches:
+      - main
+      - master
 
 jobs:
-  build:
-    name: Build PCB_SWTG118AS_V2_0_16029 Firmware
+  build-oem-web-upgrade:
     runs-on: ubuntu-latest
-    container:
-      image: debian:trixie
-
     steps:
-      - uses: actions/checkout@v6
-
-      - name: Install build dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y make gcc g++ bison flex libboost-dev patch \
-            bzip2 curl ca-certificates python-is-python3 libjson-c-dev zlib1g-dev
-          command -v xxd || sudo apt-get install -y xxd
-
-      - name: Cache the patched SDCC
-        uses: actions/cache@v4
+      - name: Checkout repository and submodules
+        uses: actions/checkout@v4
         with:
-          path: branch/toolchain
-          key: sdcc-${{ hashFiles('branch/sdcc/*') }}
+          submodules: recursive
 
-      - name: Build Firmware (PCB_SWTG118AS_V2_0_16029)
+      - name: Inspect repo targets & resolve MACHINE/PCB name
+        id: resolve
         run: |
-          # 1. 编译基础固件
-          make PCB=PCB_SWTG118AS_V2_0_16029
-          # 2. 编译原厂 OEM Web 固件升级包
-          make -C installer
-
-      - name: Organize Firmware Assets
-        run: |
-          mkdir -p release_assets
-          # 复制常规固件（用于已刷 RTLPlayground 升级或编程器夹子刷机）
-          cp output/rtlplayground.bin release_assets/rtlplayground_PCB_SWTG118AS_V2_0_16029.bin
-          # 复制 OEM 原厂固件升级包（用于原厂管理界面直接升级）
-          if [ -f installer/output/rtlplayground_oem_upgrade.bin ]; then
-            cp installer/output/rtlplayground_oem_upgrade.bin release_assets/rtlplayground_oem_upgrade_PCB_SWTG118AS_V2_0_16029.bin
+          echo "=== machine/machines.json ==="
+          cat machine/machines.json 2>/dev/null || true
+          echo ""
+          echo "=== machine/pcb files ==="
+          ls -1 machine/pcb/ 2>/dev/null || true
+          echo ""
+          echo "=== doc/devices/SR-S25G2206F-N-V1.2.md ==="
+          cat doc/devices/SR-S25G2206F-N-V1.2.md 2>/dev/null || true
+          INPUT_VAL="${{ inputs.machine }}"
+          if [ -n "$INPUT_VAL" ]; then
+            TARGET_VAL="$INPUT_VAL"
+          else
+            FOUND_NAME=""
+            if [ -f machine/machines.json ]; then
+              FOUND_NAME=$(grep -oE '"[^"]*25G2206F[^"]*"' machine/machines.json | tr -d '"' | head -n1 || true)
+            fi
+            if [ -z "$FOUND_NAME" ] && [ -f doc/devices/SR-S25G2206F-N-V1.2.md ]; then
+              FOUND_NAME=$(grep -oE '(MACHINE|PCB)=[A-Za-z0-9_.-]+' doc/devices/SR-S25G2206F-N-V1.2.md | head -n1 | cut -d= -f2 || true)
+            fi
+            TARGET_VAL="${FOUND_NAME:-SR-S25G2206F-N-V1.2}"
           fi
-          echo "=== 待发布的固件列表 ==="
-          ls -lh release_assets/
-
-      - name: Upload Firmware Artifacts
+          echo "Resolved target: ${TARGET_VAL}"
+          echo "target=${TARGET_VAL}" >> "$GITHUB_OUTPUT"
+      - name: Build Docker build environment
+        run: |
+          docker build -t rtlfirmware-builder .
+      - name: Step 1 - Compile main firmware
+        run: |
+          if ! docker run --rm \
+            -v "${{ github.workspace }}:/workspace" \
+            -w /workspace \
+            rtlfirmware-builder \
+            make MACHINE="${{ steps.resolve.outputs.target }}"; then
+            echo "MACHINE=${{ steps.resolve.outputs.target }} failed, trying PCB=${{ steps.resolve.outputs.target }}..."
+            docker run --rm \
+              -v "${{ github.workspace }}:/workspace" \
+              -w /workspace \
+              rtlfirmware-builder \
+              make PCB="${{ steps.resolve.outputs.target }}"
+          fi
+      - name: Step 2 - Build OEM web upgrade image in installer
+        run: |
+          docker run --rm \
+            -v "${{ github.workspace }}:/workspace" \
+            -w /workspace/installer \
+            rtlfirmware-builder \
+            make
+      - name: Fix permissions on generated binaries
+        run: |
+          sudo chmod -R a+rX installer/output output 2>/dev/null || chmod -R a+rX installer/output output 2>/dev/null || true
+          echo "=== output/ ==="
+          ls -la output/ 2>/dev/null || true
+          echo "=== installer/output/ ==="
+          ls -la installer/output/ 2>/dev/null || true
+          echo "=== All *.bin files ==="
+          find . -maxdepth 4 -name "*.bin" -exec ls -lh {} + 2>/dev/null || true
+      - name: Upload OEM web upgrade artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: RTLPlayground_PCB_SWTG118AS_V2_0_16029_Firmware
-          path: release_assets/*
-          retention-days: 30
-
-      - name: Publish GitHub Release
-        if: startsWith(github.ref, 'refs/tags/') || (github.event_name == 'workflow_dispatch' && inputs.create_release == true)
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || inputs.release_tag }}
-          name: "RTLPlayground Argon Theme - ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || inputs.release_tag }}"
-          body: |
-            ## 🌟 RTLPlayground with Argon Theme 固件发布
-
-            本固件已预装 **Argon 现代主题** 与 **双主题平滑切换引擎**，专为 **PCB_SWTG118AS_V2_0_16029** 交换机编译生成。
-
-            ### 📦 包含固件文件说明：
-            - **`rtlplayground_PCB_SWTG118AS_V2_0_16029.bin`**：
-              - **适用场景**：已刷入 RTLPlayground 固件的在线升级，或使用 SOIC-8 夹子编程器断电直刷。
-            - **`rtlplayground_oem_upgrade_PCB_SWTG118AS_V2_0_16029.bin`**：
-              - **适用场景**：当前仍为**原厂 OEM 管理固件**时，直接在原厂网页后台的“固件升级”页面上传刷入。
-
-            ### 🌐 默认连接信息：
-            - 预设 IP：请以编译时 `config.txt` 为准（默认 `192.168.6.100` 或 `192.168.10.247`）
-            - 默认密码：`1234`
-          files: release_assets/*
-          generate_release_notes: false
-          draft: false
-          prerelease: false
+          name: SR-S25G2206F-N-V1.2-oem-web-upgrade
+          path: |
+            installer/output/*.bin
+            output/*.bin
+          if-no-files-found: error
