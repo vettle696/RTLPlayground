@@ -17,11 +17,10 @@ __code const struct machine machine = {
 	.high_leds = { .mux = LED_27 | LED_28_SYS | LED_29, .enable = LED_28_SYS | LED_29 },
 	.port_led_set = { 0, 0, 0, 0, 0, 0, 0, 0, 1},
 	.led_sets = {
-		{ /* RJ45: Green */
-			LEDS_2G5 | LEDS_LINK | LEDS_ACT,
-			0,
-			/* Amber */
-			LEDS_1G | LEDS_100M | LEDS_10M | LEDS_LINK | LEDS_ACT,
+		{
+			LEDS_2G5 | LEDS_1G | LEDS_100M | LEDS_10M | LEDS_LINK | LEDS_ACT, // Green LED (right)
+			LEDS_2G5 | LEDS_LINK | LEDS_ACT, // Amber LED (left)
+			LEDS_1G | LEDS_LINK | LEDS_ACT, // Green LED (left)
 			0
 		}, { /* SFP PORT: SINGLE GREEN LED */
 			LEDS_10G | LEDS_5G | LEDS_2G5 | LEDS_1G | LEDS_100M | LEDS_LINK | LEDS_ACT,
