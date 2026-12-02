@@ -47,5 +47,7 @@ jobs:
 
       - name: Build Firmware (PCB_SWTG118AS_V2_0_16029)
         run: |
+          ln -s ../branch/toolchain main/toolchain
+          PATH="$(echo "$PWD"/branch/toolchain/sdcc-*/bin):$PATH"
           # 1. 编译基础固件
           make CI=1 PCB=PCB_SWTG118AS_V2_0_16029
