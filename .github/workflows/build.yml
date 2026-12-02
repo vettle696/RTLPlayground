@@ -1,51 +1,55 @@
-name: Build and Release Firmware
+name: Build firmware
 
 on:
   push:
     branches: ['**']
-    tags: ['v*']
-  workflow_dispatch:
-    inputs:
-      create_release:
-        description: '是否直接发布为 GitHub Release'
-        required: false
-        type: boolean
-        default: true
-      release_tag:
-        description: 'Release 版本号（如 v0.1.0-argon）'
-        required: false
-        type: string
-        default: 'v0.1.0-argon'
+  pull_request:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
-    name: Build PCB_SWTG118AS_V2_0_16029 Firmware
     runs-on: ubuntu-latest
     container:
       image: debian:trixie
 
     steps:
       - uses: actions/checkout@v6
+        with:
+          path: branch
+
+      - uses: actions/checkout@v6
+        with:
+          path: main
+          ref: main
 
       - name: Install dependencies
         run: |
           apt update
-          apt install make gcc sdcc xxd python-is-python3 libjson-c-dev zlib1g-dev -y
-
-      - name: Install dependencies
-        run: |
-          apt update
-          apt install make gcc g++ bison flex libboost-dev patch bzip2 curl ca-certificates xxd python-is-python3 libjson-c-dev zlib1g-dev -y
+          apt install make gcc g++ pkg-config bison flex libboost-dev patch bzip2 curl ca-certificates xxd jq python-is-python3 libjson-c-dev zlib1g-dev -y
       - name: Cache the patched SDCC
         uses: actions/cache@v4
         with:
           path: branch/toolchain
           key: sdcc-${{ hashFiles('branch/sdcc/*') }}
-
-      - name: Build Firmware (PCB_SWTG118AS_V2_0_16029)
+      - name: Run the host-side unit tests
+        run: cd branch && make -C test
+      - name: Check that every machine definition can be compiled without warnings
+        run: cd branch && make machine_check CI=1
+      - name: Make project (4x2/RTL8372)
+        run: mkdir -p /tmp/branch /tmp/main && cd branch && make CI=1 MACHINE="KEEPLINK_KP_9000_6XHML_X2_V1_1" && cp -r output/KEEPLINK_KP_9000_6XHML_X2_V1_1/rtlplayground.map output/KEEPLINK_KP_9000_6XHML_X2_V1_1/rtlplayground.mem output/KEEPLINK_KP_9000_6XHML_X2_V1_1/html_min /tmp/branch/
+      - name: Make project (8x1/RTL8373)
+        run: cd branch && make CI=1 MACHINE="KEEPLINK_KP_9000_9XHML_X_V3_1"
+      - name: Make project with the health instrumentation
+        run: cd branch && make clean && make CI=1 MACHINE="KEEPLINK_KP_9000_6XHML_X2_V1_1" HEALTH=1
+      - name: Make project with the debug output
+        run: cd branch && make clean && make CI=1 MACHINE="KEEPLINK_KP_9000_6XHML_X2_V1_1" DEBUG=1
+      - name: Make main
         run: |
-          # 1. 编译基础固件
-          make PCB=PCB_SWTG118AS_V2_0_16029
+          ln -s ../branch/toolchain main/toolchain
+          PATH="$(echo "$PWD"/branch/toolchain/sdcc-*/bin):$PATH"
+          cd main && make CI=1 MACHINE="KEEPLINK_KP_9000_6XHML_X2_V1_1" && cp -r output/KEEPLINK_KP_9000_6XHML_X2_V1_1/rtlplayground.map output/KEEPLINK_KP_9000_6XHML_X2_V1_1/rtlplayground.mem output/KEEPLINK_KP_9000_6XHML_X2_V1_1/html_min /tmp/main/
+      - name: Calculate bank growth
+        run: |
+          bash branch/tools/bank_occupancy.sh KP_9000_6XHML_X2 /tmp/main /tmp/branch >> "$GITHUB_STEP_SUMMARY"
